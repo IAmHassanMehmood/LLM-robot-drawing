@@ -6,11 +6,11 @@ import sys
 from typing import List, Tuple, Optional
 
 try:
-    import numpy as np  # type: ignore
-    from PIL import Image  # type: ignore
+    import numpy as np  
+    from PIL import Image  
 except Exception:
-    np = None  # type: ignore
-    Image = None  # type: ignore
+    np = None  
+    Image = None  
 
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(message)s')
@@ -29,15 +29,15 @@ def generate_dhi_coordinates():
 
     coordinates: List[Tuple[float, float, float]] = []
 
-    # Base configuration (required start)
+   
     start_x, start_y = 40.0, 300.0
     z_up, z_down = 295.0, 265.0
 
-    # Drawing boundary (absolute coordinates)
+    
     x_min, x_max = -125.0, 137.0
     y_min, y_max = 215.0, 482.0
 
-    # Helpers
+    
     def clamp(v: float, lo: float, hi: float) -> float:
         return max(lo, min(hi, v))
 
@@ -58,11 +58,11 @@ def generate_dhi_coordinates():
         try:
             img = Image.open(img_path).convert("L")
             arr = np.array(img)
-            mask = arr < 250  # treat non-white as visible
+            mask = arr < 250  
             if not mask.any():
                 return None
 
-            # Detect boundary pixels: pixel set and neighbor unset
+            
             pad = np.pad(mask, 1, constant_values=False)
             edges = np.zeros_like(mask, dtype=bool)
             for dy, dx in [(1, 0), (-1, 0), (0, 1), (0, -1)]:
@@ -72,26 +72,26 @@ def generate_dhi_coordinates():
             if len(xs) < 4:
                 return None
 
-            # Normalize to [0,1]
+            
             minx, maxx = xs.min(), xs.max()
             miny, maxy = ys.min(), ys.max()
             w = max(maxx - minx, 1e-6)
             h = max(maxy - miny, 1e-6)
             norm_pts = np.column_stack(((xs - minx) / w, (ys - miny) / h))
 
-            # Order points by angle around centroid for a continuous outline
+           
             cx, cy = norm_pts.mean(axis=0)
             angles = np.arctan2(norm_pts[:, 1] - cy, norm_pts[:, 0] - cx)
             order = np.argsort(angles)
             ordered = norm_pts[order]
 
-            # Reduce to ~200 points by uniform sampling
+         
             target = 200
             if len(ordered) > target:
                 idx = np.linspace(0, len(ordered) - 1, target).astype(int)
                 ordered = ordered[idx]
 
-            # Close the loop
+            
             ordered_list = [(float(x), float(y)) for x, y in ordered]
             if ordered_list and ordered_list[0] != ordered_list[-1]:
                 ordered_list.append(ordered_list[0])
@@ -99,7 +99,7 @@ def generate_dhi_coordinates():
         except Exception:
             return None
 
-    # Extract outline; fall back to a simple rectangle if unavailable
+    
     outline = extract_outline_from_image("parrot.jpg")
     if outline is None or len(outline) < 4:
         outline = [
@@ -110,7 +110,6 @@ def generate_dhi_coordinates():
             (0.05, 0.05),
         ]
 
-    # Compute canonical bounds
     min_x_img = min(p[0] for p in outline)
     max_x_img = max(p[0] for p in outline)
     min_y_img = min(p[1] for p in outline)
@@ -118,7 +117,7 @@ def generate_dhi_coordinates():
     width = max_x_img - min_x_img
     height = max_y_img - min_y_img
 
-    # Determine uniform scale and centered offset inside boundary with margin
+   
     margin = 0.90
     box_w = x_max - x_min
     box_h = y_max - y_min
@@ -132,10 +131,10 @@ def generate_dhi_coordinates():
             origin_y + (pt[1] - min_y_img) * scale,
         )
 
-    # Start at home
+   
     move_to(start_x, start_y, z_up)
 
-    # Draw outline as a single stroke
+    
     if outline:
         start_pt = transform(outline[0])
         move_to(start_pt[0], start_pt[1], z_up)
@@ -144,7 +143,7 @@ def generate_dhi_coordinates():
             sample_line(transform(a), transform(b), steps=10)
         move_to(start_pt[0], start_pt[1], z_up)
 
-    # Return home with pen up
+  
     move_to(start_x, start_y, z_up)
 
     return coordinates
@@ -152,19 +151,19 @@ def generate_dhi_coordinates():
 def send_coordinates_to_robot(coordinates, host='IP address', port=port number):
     """Send coordinates to THL 500 robot via TCP/IP with robust error handling"""
     max_retries = 3
-    retry_delay = 2  # seconds
+    retry_delay = 2  
     
     for attempt in range(max_retries):
         try:
             with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-                # Set longer timeout
+                
                 s.settimeout(30)
                 
                 logger.info(f"Connecting to {host}:{port} (attempt {attempt+1}/{max_retries})...")
                 s.connect((host, port))
                 logger.info("Connection established")
                 
-                # initial handshake
+                
                 try:
                     
                     s.settimeout(10)
@@ -173,24 +172,24 @@ def send_coordinates_to_robot(coordinates, host='IP address', port=port number):
                     
                     if "ROBOT READY" not in response:
                         logger.warning(f"Unexpected response: {response}")
-                        # Continue anyway
+                       
                 except socket.timeout:
                     logger.warning("No initial response received, continuing anyway")
                 
                 
                 s.settimeout(30)
                 
-                # Send coordinates one by one
+                # Sending coordinates
                 for idx, (x, y, z) in enumerate(coordinates):
                     # Format with more precision
                     cmd = f"{x:.3f},{y:.3f},{z:.3f}\r "
                     logger.info(f"Sending ({idx+1}/{len(coordinates)}): {cmd.strip()}")
                     
-                    # Send command
+                    
                    
                     s.sendall(cmd.encode('ascii'))
                     
-                    # Wait for response with error handling
+                    
                     try:
                         s.settimeout(15)
                         response = s.recv(1024).decode().strip()
@@ -203,14 +202,13 @@ def send_coordinates_to_robot(coordinates, host='IP address', port=port number):
                         logger.error(f"Error receiving response: {e}")
                         break
                     
-                    # delay between commands
-                    #time.sleep(0.5)
+                    
                 
-                # Send end command
+               
                 logger.info("Sending end command")
                 s.sendall(b"-999.000,0.000,0.000\r")
                 
-                # Try to receive final acknowledgment
+                
                 try:
                     response = s.recv(1024).decode().strip()
                     logger.info(f"Final response: {response}")
